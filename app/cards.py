@@ -10,3 +10,18 @@ class OrderCard(BaseModel):
     amount: float = Field(ge=0)
     status: str = Field(min_length=1)
     created_at: str = Field(min_length=1)
+
+
+class PolicyBasis(BaseModel):
+    title: str = Field(min_length=1)
+    clause: str = Field(min_length=1)
+
+
+class AfterSaleCard(BaseModel):
+    type: str = "after_sale"
+    order_no: str = Field(min_length=1)
+    kind: str = Field(min_length=1)
+    status: str = Field(min_length=1)
+    conclusion: str = Field(min_length=1)
+    policy_basis: PolicyBasis
+    next_step: str = Field(min_length=1)

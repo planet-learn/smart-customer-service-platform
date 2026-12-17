@@ -2,7 +2,7 @@
 
 import logging
 
-from app.agents import knowledge_agent, logistics_agent, order_agent
+from app.agents import after_sale_agent, knowledge_agent, logistics_agent, order_agent
 from app.llm.base import LLMClient
 from app.routing.prefilter import prefilter
 from app.routing.resolution import ORDER_SCOPED_INTENTS, inherit_intent, resolve_query
@@ -138,6 +138,16 @@ def build_nodes(llm: LLMClient, tools: ToolRegistry) -> dict:
                 "routed_to": intent,
                 "reply": result["reply"],
                 "cards": [],
+                "citations": result["citations"],
+                "errors": [*state.get("errors", []), *result["errors"]],
+            }
+        if intent == "after_sale":
+            query = state.get("resolved_query") or last_user_message(state)
+            result = await after_sale_agent.answer(tools, state.get("slots", {}), query)
+            return {
+                "routed_to": intent,
+                "reply": result["reply"],
+                "cards": result["cards"],
                 "citations": result["citations"],
                 "errors": [*state.get("errors", []), *result["errors"]],
             }

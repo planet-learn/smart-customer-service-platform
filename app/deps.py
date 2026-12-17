@@ -9,6 +9,7 @@ from app.config import Settings
 from app.llm.base import LLMClient
 from app.llm.stub import StubLLM
 from app.memory import build_memory
+from app.repositories.after_sale import InMemoryAfterSaleRepository
 from app.repositories.knowledge import InMemoryKnowledgeRepository
 from app.repositories.logistics import InMemoryLogisticsRepository
 from app.repositories.orders import InMemoryOrderRepository
@@ -21,6 +22,7 @@ class Deps:
     orders: Any = field(default_factory=InMemoryOrderRepository)
     logistics: Any = field(default_factory=InMemoryLogisticsRepository)
     knowledge: Any = field(default_factory=InMemoryKnowledgeRepository)
+    after_sale: Any = field(default_factory=InMemoryAfterSaleRepository)
     memory: Any = None
 
     def __post_init__(self) -> None:
