@@ -3,9 +3,9 @@
 from pydantic import ValidationError
 
 from app.cards import AfterSaleCard
-from app.repositories.after_sale import AfterSaleRecord
+from app.repositories.after_sale import NO_RECORD_STATUS, AfterSaleRecord
 from app.tools.errors import ToolError
-from app.tools.registry import INVALID_ARGS, ToolRegistry
+from app.tools.registry import INVALID_ARGS, NOT_FOUND, ToolRegistry
 
 KIND_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("refund", ("退款", "退货")),
@@ -13,7 +13,7 @@ KIND_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("compensation", ("赔付",)),
 )
 KIND_LABELS = {"refund": "退款", "reship": "补发", "compensation": "赔付"}
-NO_RECORD_STATUS = "无售后单"
+ACTION_MARKERS = ("申请", "我要", "帮我", "办理", "提交", "马上", "立刻")
 POLICY_MISSING_REPLY = "知识库里暂时没有该售后事项的政策依据，可以回复「转人工」，我帮你转接人工客服确认。"
 SYSTEM_ERROR_REPLY = "售后系统繁忙，请稍后再试，或回复「转人工」由人工客服处理。"
 INVALID_ARGS_REPLY = "请提供订单号，我帮你查售后进度。"
@@ -26,7 +26,12 @@ def detect_kind(query: str) -> str:
     return ""
 
 
-async def answer(registry: ToolRegistry, slots: dict[str, str], query: str) -> dict:
+def is_action_request(query: str, kind: str) -> bool:
+    """带动作意图的售后请求一律走审批，查询进度类不挂起。"""
+    return bool(kind) and any(marker in query for marker in ACTION_MARKERS)
+
+
+async def answer(registry: ToolRegistry, slots: dict[str, str], query: str, session_id: str = "") -> dict:
     order_no = slots.get("order_no", "")
     kind = detect_kind(query)
     try:
@@ -50,6 +55,9 @@ async def answer(registry: ToolRegistry, slots: dict[str, str], query: str) -> d
         }
         for clause in policy["clauses"]
     ]
+    if is_action_request(query, kind):
+        return await submit_approval(registry, order_no, kind, query, session_id, citations)
+
     card, errors = build_card(order_no, record, kind, policy)
     if card is None:
         return {
@@ -59,6 +67,43 @@ async def answer(registry: ToolRegistry, slots: dict[str, str], query: str) -> d
             "errors": [*errors, "after_sale_card_fallback_text"],
         }
     return {"reply": card_text(card), "cards": [card.model_dump()], "citations": citations, "errors": errors}
+
+
+async def submit_approval(
+    registry: ToolRegistry, order_no: str, kind: str, query: str, session_id: str, citations: list[dict]
+) -> dict:
+    """资金/履约动作：只创建审批单并挂起，不在这里执行任何资金动作。"""
+    amount = 0.0
+    try:
+        amount = await order_amount(registry, order_no)
+        approval = await registry.call(
+            "create_approval",
+            kind=kind,
+            order_no=order_no,
+            amount=amount,
+            reason=query,
+            session_id=session_id,
+        )
+    except ToolError as exc:
+        return {"reply": SYSTEM_ERROR_REPLY, "cards": [], "citations": citations, "errors": [f"tool_system_error:{exc}"]}
+    label = KIND_LABELS.get(kind, "售后")
+    return {
+        "reply": f"已为你提交{label}申请，审批单号 {approval['id']}，需要人工审核后才会执行，请稍候。",
+        "cards": [],
+        "citations": citations,
+        "pending_approval": approval,
+        "errors": [],
+    }
+
+
+async def order_amount(registry: ToolRegistry, order_no: str) -> float:
+    try:
+        order = await registry.call("query_order", order_no=order_no)
+    except ToolError as exc:
+        if exc.kind == NOT_FOUND:
+            return 0.0
+        raise
+    return float(order.amount)
 
 
 def build_card(

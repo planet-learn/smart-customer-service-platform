@@ -5,11 +5,13 @@ from typing import Any
 
 from langgraph.checkpoint.memory import InMemorySaver
 
+from app.approvals import ApprovalService, SimulatedExecutor
 from app.config import Settings
 from app.llm.base import LLMClient
 from app.llm.stub import StubLLM
 from app.memory import build_memory
 from app.repositories.after_sale import InMemoryAfterSaleRepository
+from app.repositories.approvals import InMemoryApprovalRepository
 from app.repositories.knowledge import InMemoryKnowledgeRepository
 from app.repositories.logistics import InMemoryLogisticsRepository
 from app.repositories.orders import InMemoryOrderRepository
@@ -23,9 +25,12 @@ class Deps:
     logistics: Any = field(default_factory=InMemoryLogisticsRepository)
     knowledge: Any = field(default_factory=InMemoryKnowledgeRepository)
     after_sale: Any = field(default_factory=InMemoryAfterSaleRepository)
+    approvals: Any = None
     memory: Any = None
 
     def __post_init__(self) -> None:
+        if self.approvals is None:
+            self.approvals = ApprovalService(InMemoryApprovalRepository(), SimulatedExecutor(self.after_sale))
         if self.memory is None:
             self.memory = build_memory(self.llm, Settings.from_env())
 

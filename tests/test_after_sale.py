@@ -13,7 +13,7 @@ def after_sale_card(events) -> dict:
 
 
 def test_existing_after_sale_order_returns_conclusion_card():
-    events = chat(make_client(), "A1007 我要退款")
+    events = chat(make_client(), "A1007 退款进度")
 
     card = after_sale_card(events)
     assert card["order_no"] == "A1007"
@@ -27,7 +27,7 @@ def test_existing_after_sale_order_returns_conclusion_card():
 
 
 def test_policy_basis_is_emitted_as_citation_event():
-    events = chat(make_client(), "A1010 我要赔付")
+    events = chat(make_client(), "A1010 赔付进度")
 
     citations = [payload for name, payload in events if name == "citation"]
     assert citations
@@ -37,7 +37,7 @@ def test_policy_basis_is_emitted_as_citation_event():
 
 
 def test_order_without_after_sale_record_does_not_claim_execution():
-    events = chat(make_client(), "A1001 我要退款")
+    events = chat(make_client(), "A1001 退款进度")
 
     card = after_sale_card(events)
     assert card["status"] == "无售后单"
@@ -50,7 +50,7 @@ def test_after_sale_query_does_not_mutate_records():
     repository = InMemoryAfterSaleRepository(seed_after_sale())
     before = asyncio.run(repository.get("A1007"))
 
-    chat(make_client(after_sale=repository), "A1007 我要退款")
+    chat(make_client(after_sale=repository), "A1007 退款进度")
 
     assert asyncio.run(repository.get("A1007")) == before
 

@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 
+from app.api.approvals import build_approvals_router
 from app.api.chat import build_chat_router
 from app.config import Settings
 from app.deps import Deps
@@ -57,4 +58,5 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
         }
 
     app.include_router(build_chat_router(resolved_deps))
+    app.include_router(build_approvals_router(resolved_deps))
     return app

@@ -42,6 +42,9 @@ def build_chat_router(deps: Deps) -> APIRouter:
             handoff = values.get("handoff")
             if handoff:
                 yield _frame("handoff", handoff)
+            approval = values.get("pending_approval")
+            if approval:
+                yield _frame("approval", approval)
             for card in values.get("cards", []):
                 yield _frame("card", card)
             for citation in values.get("citations", []):
@@ -76,5 +79,6 @@ def _done_payload(values: dict, session_id: str) -> dict:
         "fast_path": values.get("fast_path"),
         "handoff_reason": values.get("handoff_reason"),
         "citations": values.get("citations", []),
+        "pending_approval": values.get("pending_approval"),
         "errors": values.get("errors", []),
     }

@@ -2,6 +2,10 @@
 
 import logging
 
+from langchain_core.runnables import RunnableConfig
+from langchain_core.runnables.config import var_child_runnable_config
+from langgraph.types import interrupt
+
 from app.agents import after_sale_agent, knowledge_agent, logistics_agent, order_agent
 from app.llm.base import LLMClient
 from app.routing.prefilter import prefilter
@@ -33,7 +37,7 @@ def last_user_message(state: ChatState) -> str:
     return ""
 
 
-def build_nodes(llm: LLMClient, tools: ToolRegistry) -> dict:
+def build_nodes(llm: LLMClient, tools: ToolRegistry, approvals=None) -> dict:
     async def prefilter_node(state: ChatState) -> dict:
         fast_path = prefilter(last_user_message(state))
         if fast_path == "greeting":
@@ -42,6 +46,7 @@ def build_nodes(llm: LLMClient, tools: ToolRegistry) -> dict:
                 "intent": None,
                 "missing_slots": [],
                 "clarify_turns": 0,
+                "pending_approval": None,
                 "reply": GREETING_REPLY,
             }
         if fast_path in ("user_request", "high_risk"):
@@ -52,6 +57,7 @@ def build_nodes(llm: LLMClient, tools: ToolRegistry) -> dict:
                 "handoff_reason": fast_path,
                 "missing_slots": [],
                 "clarify_turns": 0,
+                "pending_approval": None,
                 "reply": HANDOFF_REPLY,
             }
         return {"fast_path": None, "handoff": None, "handoff_reason": None}
@@ -81,6 +87,7 @@ def build_nodes(llm: LLMClient, tools: ToolRegistry) -> dict:
             "clarify_turns": state.get("clarify_turns", 0) if missing else 0,
             "errors": [*state.get("errors", []), *errors],
             "routed_to": None,
+            "pending_approval": None,
             "handoff": None,
             "handoff_reason": None,
         }
@@ -143,18 +150,49 @@ def build_nodes(llm: LLMClient, tools: ToolRegistry) -> dict:
             }
         if intent == "after_sale":
             query = state.get("resolved_query") or last_user_message(state)
-            result = await after_sale_agent.answer(tools, state.get("slots", {}), query)
+            result = await after_sale_agent.answer(
+                tools, state.get("slots", {}), query, state.get("session_id", "")
+            )
             return {
                 "routed_to": intent,
                 "reply": result["reply"],
                 "cards": result["cards"],
                 "citations": result["citations"],
+                "pending_approval": result.get("pending_approval"),
                 "errors": [*state.get("errors", []), *result["errors"]],
             }
         return {
             "routed_to": intent,
             "reply": PLACEHOLDER_REPLIES.get(intent, UNCLEAR_REPLY),
             "cards": [],
+        }
+
+    async def approval_node(state: ChatState, config: RunnableConfig | None = None) -> dict:
+        """人工审批闸门：挂起等待批准 / 驳回 / 取消，恢复后按决定推进状态机。"""
+        pending = state.get("pending_approval") or {}
+        # Python 3.10 下 LangGraph 不会给异步节点设置 runnable 上下文，interrupt 依赖它读取检查点配置
+        token = var_child_runnable_config.set(config)
+        try:
+            decision = interrupt(
+                {
+                    "approval_id": pending.get("id"),
+                    "kind": pending.get("kind"),
+                    "order_no": pending.get("order_no"),
+                    "amount": pending.get("amount"),
+                    "reason": pending.get("reason"),
+                }
+            )
+        finally:
+            var_child_runnable_config.reset(token)
+        action = (decision or {}).get("decision", "cancel")
+        operator = (decision or {}).get("operator", "human")
+        result = await approvals.resolve(pending.get("id", ""), action, operator)
+        logger.info("approval_resolved %s %s", pending.get("id"), result["status"])
+        return {
+            "reply": result["reply"],
+            "pending_approval": {**pending, "status": result["status"]},
+            "cards": [],
+            "errors": [*state.get("errors", []), *result.get("errors", [])],
         }
 
     async def respond_node(state: ChatState) -> dict:
@@ -169,6 +207,7 @@ def build_nodes(llm: LLMClient, tools: ToolRegistry) -> dict:
         "route": route_node,
         "clarify": clarify_node,
         "agent": agent_node,
+        "approval": approval_node,
         "respond": respond_node,
     }
 
@@ -181,3 +220,7 @@ def after_route(state: ChatState) -> str:
     if state.get("missing_slots") or state.get("intent") == "clarify":
         return "clarify"
     return "agent"
+
+
+def after_agent(state: ChatState) -> str:
+    return "approval" if state.get("pending_approval") else "respond"

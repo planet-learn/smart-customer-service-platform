@@ -1,6 +1,9 @@
-"""售后仓储：本机兜底为内存实现，只读查询，不含任何资金动作。"""
+"""售后仓储：本机兜底为内存实现，Agent 只读；状态变更只由审批执行器触发。"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime
+
+NO_RECORD_STATUS = "无售后单"
 
 
 @dataclass(frozen=True)
@@ -31,3 +34,20 @@ class InMemoryAfterSaleRepository:
 
     async def get(self, order_no: str) -> AfterSaleRecord | None:
         return self._records.get(order_no.upper())
+
+    async def apply(self, order_no: str, status: str, kind: str = "refund") -> AfterSaleRecord:
+        """仅供审批执行器调用：写入售后单状态，不改变金额与申请时间。"""
+        key = order_no.upper()
+        record = self._records.get(key)
+        if record is None:
+            record = AfterSaleRecord(
+                key, kind, 0.0, status, datetime.now().isoformat(timespec="seconds"), "审批执行"
+            )
+        else:
+            record = replace(record, status=status)
+        self._records[key] = record
+        return record
+
+    async def remove(self, order_no: str) -> None:
+        """回滚时撤销审批执行前不存在的售后单。"""
+        self._records.pop(order_no.upper(), None)
