@@ -7,6 +7,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from app.llm.base import LLMClient
 from app.llm.stub import StubLLM
+from app.repositories.knowledge import InMemoryKnowledgeRepository
 from app.repositories.logistics import InMemoryLogisticsRepository
 from app.repositories.orders import InMemoryOrderRepository
 
@@ -17,6 +18,7 @@ class Deps:
     checkpointer: Any = field(default_factory=InMemorySaver)
     orders: Any = field(default_factory=InMemoryOrderRepository)
     logistics: Any = field(default_factory=InMemoryLogisticsRepository)
+    knowledge: Any = field(default_factory=InMemoryKnowledgeRepository)
 
     async def dependency_health(self) -> dict[str, dict[str, object]]:
         return {"llm": {"name": self.llm.name, "available": await self.llm.ping()}}

@@ -40,6 +40,8 @@ def build_chat_router(deps: Deps) -> APIRouter:
                 yield _frame("handoff", handoff)
             for card in values.get("cards", []):
                 yield _frame("card", card)
+            for citation in values.get("citations", []):
+                yield _frame("citation", citation)
             for chunk in _chunks(values.get("reply", "")):
                 yield _frame("token", {"text": chunk})
             yield _frame("done", _done_payload(values, session_id))
@@ -68,5 +70,6 @@ def _done_payload(values: dict, session_id: str) -> dict:
         "routed_to": values.get("routed_to"),
         "fast_path": values.get("fast_path"),
         "handoff_reason": values.get("handoff_reason"),
+        "citations": values.get("citations", []),
         "errors": values.get("errors", []),
     }

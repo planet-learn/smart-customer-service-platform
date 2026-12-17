@@ -2,7 +2,7 @@
 
 import logging
 
-from app.agents import logistics_agent, order_agent
+from app.agents import knowledge_agent, logistics_agent, order_agent
 from app.llm.base import LLMClient
 from app.routing.prefilter import prefilter
 from app.routing.router import decide
@@ -122,6 +122,16 @@ def build_nodes(llm: LLMClient, tools: ToolRegistry) -> dict:
                 "cards": result["cards"],
                 "errors": [*state.get("errors", []), *result["errors"]],
                 "cache": result["cache"],
+            }
+        if intent == "knowledge":
+            query = state.get("resolved_query") or last_user_message(state)
+            result = await knowledge_agent.answer(tools, query)
+            return {
+                "routed_to": intent,
+                "reply": result["reply"],
+                "cards": [],
+                "citations": result["citations"],
+                "errors": [*state.get("errors", []), *result["errors"]],
             }
         return {
             "routed_to": intent,
