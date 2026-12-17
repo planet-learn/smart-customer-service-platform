@@ -8,3 +8,6 @@ __pycache__/
 *.db
 htmlcov/
 .coverage
+
+var/
+简历_唐晨熙.pdf
