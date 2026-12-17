@@ -2,7 +2,7 @@
 
 import logging
 
-from app.agents import order_agent
+from app.agents import logistics_agent, order_agent
 from app.llm.base import LLMClient
 from app.routing.prefilter import prefilter
 from app.routing.router import decide
@@ -113,6 +113,15 @@ def build_nodes(llm: LLMClient, tools: ToolRegistry) -> dict:
                 "reply": result["reply"],
                 "cards": result["cards"],
                 "errors": [*state.get("errors", []), *result["errors"]],
+            }
+        if intent == "logistics":
+            result = await logistics_agent.answer(tools, state.get("slots", {}), state.get("cache", {}))
+            return {
+                "routed_to": intent,
+                "reply": result["reply"],
+                "cards": result["cards"],
+                "errors": [*state.get("errors", []), *result["errors"]],
+                "cache": result["cache"],
             }
         return {
             "routed_to": intent,

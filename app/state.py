@@ -25,6 +25,7 @@ class ChatState(TypedDict, total=False):
     fast_path: str | None
     routed_to: str | None
     reply: str
+    cache: dict[str, dict[str, Any]]
     summary: str
     turn_count: int
     errors: list[str]

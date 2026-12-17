@@ -1,5 +1,6 @@
 """工具层装配：所有领域工具在此注册，Agent 只通过目录访问。"""
 
+from app.tools.logistics import register_logistics_tools
 from app.tools.orders import register_order_tools
 from app.tools.registry import ToolRegistry
 
@@ -7,4 +8,5 @@ from app.tools.registry import ToolRegistry
 def build_registry(deps) -> ToolRegistry:
     registry = ToolRegistry()
     register_order_tools(registry, deps.orders)
+    register_logistics_tools(registry, deps.logistics)
     return registry
