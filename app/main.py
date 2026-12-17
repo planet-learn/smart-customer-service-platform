@@ -2,6 +2,7 @@
 
 from fastapi import FastAPI
 
+from app.api.chat import build_chat_router
 from app.config import Settings
 from app.deps import Deps
 
@@ -22,4 +23,5 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
             "dependencies": await resolved_deps.dependency_health(),
         }
 
+    app.include_router(build_chat_router(resolved_deps))
     return app

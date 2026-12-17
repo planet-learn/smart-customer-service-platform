@@ -1,8 +1,19 @@
 """确定性 stub LLM：无模型 Key 时保证链路可跑、评测可复现。"""
 
+import json
 from typing import AsyncIterator
 
 from app.llm.base import LLMClient
+
+ROUTE_MARKER = "意图路由器"
+
+# 顺序即优先级：政策类问题要先于售后动作判定
+ROUTE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("knowledge", ("多久到账", "政策", "规则", "能不能退", "可以退吗", "时效", "规定")),
+    ("logistics", ("物流", "快递", "到哪", "签收", "发货", "轨迹")),
+    ("order", ("订单", "查单", "买了什么")),
+    ("after_sale", ("退款", "退货", "补发", "赔付", "售后", "换货")),
+)
 
 
 class StubLLM(LLMClient):
@@ -16,8 +27,30 @@ class StubLLM(LLMClient):
         return "".join(chunks)
 
     async def stream(self, prompt: str, system: str | None = None) -> AsyncIterator[str]:
-        for char in self._answer(prompt):
+        for char in self._answer(prompt, system):
             yield char
 
-    def _answer(self, prompt: str) -> str:
+    def _answer(self, prompt: str, system: str | None = None) -> str:
+        if system and ROUTE_MARKER in system:
+            return self._route(prompt)
         return f"（stub）已收到：{prompt}"
+
+    def _route(self, prompt: str) -> str:
+        message = prompt.rsplit("用户最新消息：", 1)[-1].strip()
+        intent = "clarify"
+        for name, words in ROUTE_RULES:
+            if any(word in message for word in words):
+                intent = name
+                break
+        urgency = "high" if any(word in message for word in ("尽快", "加急", "着急")) else "normal"
+        return json.dumps(
+            {
+                "intent": intent,
+                "urgency": urgency,
+                "resolved_query": message,
+                "missing_slots": [],
+                "high_risk": False,
+                "reason": f"stub 规则命中：{intent}",
+            },
+            ensure_ascii=False,
+        )

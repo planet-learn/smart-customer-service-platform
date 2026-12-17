@@ -1,6 +1,9 @@
-"""依赖容器：LLM、仓储、记忆、检查点器全部由此注入，缺省走本地兜底实现。"""
+"""依赖容器：LLM、检查点器、仓储、记忆全部由此注入，缺省走本地兜底实现。"""
 
 from dataclasses import dataclass, field
+from typing import Any
+
+from langgraph.checkpoint.memory import InMemorySaver
 
 from app.llm.base import LLMClient
 from app.llm.stub import StubLLM
@@ -9,6 +12,7 @@ from app.llm.stub import StubLLM
 @dataclass
 class Deps:
     llm: LLMClient = field(default_factory=StubLLM)
+    checkpointer: Any = field(default_factory=InMemorySaver)
 
     async def dependency_health(self) -> dict[str, dict[str, object]]:
         return {"llm": {"name": self.llm.name, "available": await self.llm.ping()}}
