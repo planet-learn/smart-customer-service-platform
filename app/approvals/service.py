@@ -20,10 +20,19 @@ class ApprovalService:
         self._executor = executor
 
     async def create(
-        self, kind: str, order_no: str, amount: float, reason: str, session_id: str = ""
+        self,
+        kind: str,
+        order_no: str,
+        amount: float,
+        reason: str,
+        session_id: str = "",
+        intent: str = "",
+        slots: dict | None = None,
     ) -> ApprovalRecord:
         previous_status = await self._executor.current_status(order_no)
-        return await self._repository.create(kind, order_no, amount, reason, session_id, previous_status)
+        return await self._repository.create(
+            kind, order_no, amount, reason, session_id, previous_status, intent, slots
+        )
 
     async def get(self, approval_id: str) -> ApprovalRecord | None:
         return await self._repository.get(approval_id)

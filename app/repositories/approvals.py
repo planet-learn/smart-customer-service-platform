@@ -27,6 +27,8 @@ class ApprovalRecord:
     amount: float
     reason: str
     session_id: str
+    intent: str = ""
+    slots: dict = field(default_factory=dict)
     status: str = PENDING
     previous_status: str = ""
     result_note: str = ""
@@ -37,7 +39,9 @@ class ApprovalRecord:
         return {
             "id": self.id,
             "kind": self.kind,
+            "intent": self.intent,
             "order_no": self.order_no,
+            "slots": self.slots,
             "amount": self.amount,
             "reason": self.reason,
             "session_id": self.session_id,
@@ -77,7 +81,15 @@ class InMemoryApprovalRepository:
         self._clock = clock or (lambda: datetime.now().isoformat(timespec="seconds"))
 
     async def create(
-        self, kind: str, order_no: str, amount: float, reason: str, session_id: str, previous_status: str = ""
+        self,
+        kind: str,
+        order_no: str,
+        amount: float,
+        reason: str,
+        session_id: str,
+        previous_status: str = "",
+        intent: str = "",
+        slots: dict | None = None,
     ) -> ApprovalRecord:
         self._sequence += 1
         now = self._clock()
@@ -88,6 +100,8 @@ class InMemoryApprovalRepository:
             amount=float(amount),
             reason=reason,
             session_id=session_id,
+            intent=intent or kind,
+            slots=dict(slots or {}),
             previous_status=previous_status,
             created_at=now,
             updated_at=now,

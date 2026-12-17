@@ -56,7 +56,7 @@ async def answer(registry: ToolRegistry, slots: dict[str, str], query: str, sess
         for clause in policy["clauses"]
     ]
     if is_action_request(query, kind):
-        return await submit_approval(registry, order_no, kind, query, session_id, citations)
+        return await submit_approval(registry, order_no, kind, query, session_id, slots, citations)
 
     card, errors = build_card(order_no, record, kind, policy)
     if card is None:
@@ -70,7 +70,13 @@ async def answer(registry: ToolRegistry, slots: dict[str, str], query: str, sess
 
 
 async def submit_approval(
-    registry: ToolRegistry, order_no: str, kind: str, query: str, session_id: str, citations: list[dict]
+    registry: ToolRegistry,
+    order_no: str,
+    kind: str,
+    query: str,
+    session_id: str,
+    slots: dict[str, str],
+    citations: list[dict],
 ) -> dict:
     """资金/履约动作：只创建审批单并挂起，不在这里执行任何资金动作。"""
     amount = 0.0
@@ -83,6 +89,8 @@ async def submit_approval(
             amount=amount,
             reason=query,
             session_id=session_id,
+            intent="after_sale",
+            slots=slots,
         )
     except ToolError as exc:
         return {"reply": SYSTEM_ERROR_REPLY, "cards": [], "citations": citations, "errors": [f"tool_system_error:{exc}"]}

@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>人工审批工作台</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #fff; --ink: #1c2330; --muted: #6d7785;
+    --line: #e4e7ec; --brand: #2f6df6; --ok: #1f7a4d; --ok-soft: #e8f6ee;
+    --danger: #b42318; --danger-soft: #fdecea; --warn: #b7791f; --warn-soft: #fdf5e6;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  .wrap { width: min(1120px, 100%); margin: 0 auto; padding: 24px 20px 48px; }
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+  h1 { font-size: 20px; margin: 0; }
+  .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .actions { display: flex; gap: 8px; }
+  button {
+    font: inherit; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--panel); padding: 7px 14px; cursor: pointer;
+  }
+  button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  button.approve { background: var(--ok-soft); border-color: #bfe3cd; color: var(--ok); }
+  button.reject { background: var(--danger-soft); border-color: #f3c9c4; color: var(--danger); }
+  button:disabled { opacity: .55; cursor: not-allowed; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .panel-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 16px; border-bottom: 1px solid var(--line);
+  }
+  .count { color: var(--muted); font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; background: #fafbfd; white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  .amount { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .ops { display: flex; gap: 6px; flex-wrap: wrap; }
+  .empty { padding: 36px 16px; text-align: center; color: var(--muted); }
+  .audit { margin-top: 18px; }
+  .audit ul { list-style: none; margin: 0; padding: 0 16px 16px; display: flex; flex-direction: column; gap: 8px; }
+  .audit li { font-size: 13px; color: var(--muted); display: grid; grid-template-columns: 150px 1fr; gap: 10px; }
+  .audit b { color: var(--ink); font-weight: 600; }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; }
+  .tag.pending { background: var(--warn-soft); color: var(--warn); }
+  .tag.executed, .tag.approved { background: var(--ok-soft); color: var(--ok); }
+  .tag.rejected, .tag.rolled_back { background: var(--danger-soft); color: var(--danger); }
+  .tag.cancelled { background: #eef0f4; color: var(--muted); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .error { color: var(--danger); font-size: 13px; margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>人工审批工作台</h1>
+      <div class="sub">资金与履约类动作一律人工确认；每 3 秒自动刷新待处理审批单。</div>
+    </div>
+    <div class="actions">
+      <a href="/"><button type="button">返回客服页</button></a>
+      <button id="refresh" class="primary" type="button">立即刷新</button>
+    </div>
+  </header>
+
+  <section class="panel">
+    <div class="panel-head">
+      <span>待处理审批单</span>
+      <span class="count" id="pending-count">加载中…</span>
+    </div>
+    <table id="approval-table">
+      <thead>
+        <tr>
+          <th>审批单号</th>
+          <th>会话标识</th>
+          <th>意图</th>
+          <th>槽位</th>
+          <th>最近对话</th>
+          <th>金额</th>
+          <th>提交时间</th>
+          <th>操作</th>
+        </tr>
+      </thead>
+      <tbody id="approval-body">
+        <tr><td colspan="8" class="empty">正在加载…</td></tr>
+      </tbody>
+    </table>
+    <div class="error" id="error-text" hidden></div>
+  </section>
+
+  <section class="panel audit" id="audit-panel" hidden>
+    <div class="panel-head">
+      <span id="audit-title">状态迁移</span>
+      <span class="count">点击任意审批单查看完整留痕</span>
+    </div>
+    <ul id="audit-list"></ul>
+  </section>
+</div>
+
+<script>
+const POLL_INTERVAL = 3000;
+const INTENT_LABELS = {
+  after_sale: "售后申请",
+  refund: "退款",
+  reship: "补发",
+  compensation: "赔付",
+};
+const STATUS_LABELS = {
+  pending: "待审核",
+  approved: "已批准",
+  executed: "已执行",
+  rejected: "已驳回",
+  rolled_back: "已回滚",
+  cancelled: "已取消",
+};
+
+const body = document.getElementById("approval-body");
+const count = document.getElementById("pending-count");
+const errorText = document.getElementById("error-text");
+const auditPanel = document.getElementById("audit-panel");
+const auditList = document.getElementById("audit-list");
+const auditTitle = document.getElementById("audit-title");
+
+function showError(message) {
+  errorText.hidden = !message;
+  errorText.textContent = message || "";
+}
+
+function cell(text, className) {
+  const td = document.createElement("td");
+  td.textContent = text === undefined || text === null || text === "" ? "-" : text;
+  if (className) td.className = className;
+  return td;
+}
+
+function slotText(slots) {
+  if (!slots || typeof slots !== "object") return "-";
+  const pairs = Object.entries(slots).map(([key, value]) => `${key}=${value}`);
+  return pairs.length ? pairs.join("，") : "-";
+}
+
+function actionButton(label, className, onClick) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = className;
+  button.textContent = label;
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+async function decide(id, action) {
+  showError("");
+  try {
+    const response = await fetch(`/api/approvals/${id}/${action}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ operator: "cs-on-duty" }),
+    });
+    if (!response.ok) {
+      const detail = await response.json().catch(() => ({}));
+      throw new Error(detail.detail || `HTTP ${response.status}`);
+    }
+    await loadApprovals();
+    await loadAudit(id);
+  } catch (error) {
+    showError(`操作失败：${error.message}`);
+  }
+}
+
+function renderRow(record) {
+  const row = document.createElement("tr");
+  row.appendChild(cell(record.id, "mono"));
+  row.appendChild(cell(record.session_id, "mono"));
+  row.appendChild(cell(INTENT_LABELS[record.intent || record.kind] || record.intent || record.kind));
+  row.appendChild(cell(slotText(record.slots)));
+  row.appendChild(cell(record.reason));
+  row.appendChild(cell(`¥${Number(record.amount || 0).toFixed(2)}`, "amount"));
+  row.appendChild(cell(record.created_at));
+  const ops = document.createElement("td");
+  const group = document.createElement("div");
+  group.className = "ops";
+  group.appendChild(actionButton("批准", "approve", () => decide(record.id, "approve")));
+  group.appendChild(actionButton("驳回", "reject", () => decide(record.id, "reject")));
+  group.appendChild(actionButton("取消", "", () => decide(record.id, "cancel")));
+  ops.appendChild(group);
+  row.appendChild(ops);
+  row.addEventListener("click", (event) => {
+    if (event.target.tagName === "BUTTON") return;
+    loadAudit(record.id);
+  });
+  return row;
+}
+
+async function loadApprovals() {
+  try {
+    const response = await fetch("/api/approvals?status=pending");
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    const items = data.items || [];
+    body.innerHTML = "";
+    if (!items.length) {
+      const row = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 8;
+      td.className = "empty";
+      td.textContent = "当前没有待处理审批单。";
+      row.appendChild(td);
+      body.appendChild(row);
+    } else {
+      items.forEach((record) => body.appendChild(renderRow(record)));
+    }
+    count.textContent = `待处理 ${items.length} 条 · 每 3 秒自动刷新`;
+    showError("");
+  } catch (error) {
+    showError(`加载失败：${error.message}`);
+  }
+}
+
+async function loadAudit(id) {
+  try {
+    const response = await fetch(`/api/approvals/${id}`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const detail = await response.json();
+    auditPanel.hidden = false;
+    auditTitle.textContent = `审批单 ${detail.id} 状态迁移（当前：${STATUS_LABELS[detail.status] || detail.status}）`;
+    auditList.innerHTML = "";
+    (detail.audit || []).forEach((entry) => {
+      const item = document.createElement("li");
+      const head = document.createElement("span");
+      head.textContent = `${entry.at} · ${entry.operator}`;
+      const bodyText = document.createElement("span");
+      bodyText.innerHTML =
+        `<b>${entry.from_status || "新建"} → ${entry.to_status}</b>` +
+        (entry.note ? ` · ${entry.note}` : "");
+      item.appendChild(head);
+      item.appendChild(bodyText);
+      auditList.appendChild(item);
+    });
+  } catch (error) {
+    showError(`查看留痕失败：${error.message}`);
+  }
+}
+
+document.getElementById("refresh").addEventListener("click", () => loadApprovals());
+loadApprovals();
+setInterval(loadApprovals, POLL_INTERVAL);
+</script>
+</body>
+</html>

@@ -26,7 +26,11 @@ def test_fund_action_suspends_with_pending_approval():
     assert approval["amount"] == 459.0
     pending = client.get("/api/approvals", params={"status": "pending"}).json()["items"]
     assert [item["id"] for item in pending] == [approval["id"]]
-    assert audit_pairs(client.get(f"/api/approvals/{approval['id']}").json()) == [("", "pending")]
+    detail = client.get(f"/api/approvals/{approval['id']}").json()
+    assert audit_pairs(detail) == [("", "pending")]
+    assert detail["intent"] == "after_sale"
+    assert detail["slots"]["order_no"] == "A1002"
+    assert detail["reason"]
 
 
 def test_small_amount_refund_still_requires_approval():
