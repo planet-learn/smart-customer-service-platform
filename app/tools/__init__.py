@@ -9,7 +9,7 @@ from app.tools.registry import ToolRegistry
 
 
 def build_registry(deps) -> ToolRegistry:
-    registry = ToolRegistry()
+    registry = ToolRegistry(metrics=deps.metrics)
     register_order_tools(registry, deps.orders)
     register_logistics_tools(registry, deps.logistics)
     register_knowledge_tools(registry, deps.knowledge)

@@ -108,11 +108,26 @@ def check_step(
     return failures, events
 
 
-def run_scenario(client: TestClient, index: int, scenario: Scenario) -> ScenarioResult:
+def tool_calls(snapshot: dict) -> dict[str, int]:
+    return {name: int(bucket["calls"]) for name, bucket in snapshot["tools"].items()}
+
+
+def tools_delta(before: dict[str, int], snapshot: dict) -> str:
+    calls = tool_calls(snapshot)
+    changes = [
+        f"{name}×{count - before.get(name, 0)}"
+        for name, count in calls.items()
+        if count > before.get(name, 0)
+    ]
+    return "、".join(changes) or "无工具调用"
+
+
+def run_scenario(client: TestClient, index: int, scenario: Scenario, metrics) -> ScenarioResult:
     session_id = f"eval-{index:02d}"
     started = time.perf_counter()
     result = ScenarioResult(scenario.name, scenario.category, True, 0.0)
     state: dict = {}
+    before = tool_calls(metrics.snapshot())
     for step in scenario.steps:
         try:
             failures, events = check_step(client, session_id, step, state)
@@ -121,14 +136,21 @@ def run_scenario(client: TestClient, index: int, scenario: Scenario) -> Scenario
         if failures:
             result.passed = False
             result.failures.extend(f"{step.message}：{reason}" for reason in failures)
-        result.traces.append(f"{step.message} → {trajectory(events)}")
+        tools = tools_delta(before, metrics.snapshot())
+        result.traces.append(f"{step.message} → {trajectory(events)} | 工具：{tools}")
+        before = tool_calls(metrics.snapshot())
     result.duration_ms = (time.perf_counter() - started) * 1000
     return result
 
 
 def main() -> int:
-    client = TestClient(create_app())
-    results = [run_scenario(client, index, scenario) for index, scenario in enumerate(SCENARIOS, start=1)]
+    app = create_app()
+    client = TestClient(app)
+    metrics = app.state.deps.metrics
+    results = [
+        run_scenario(client, index, scenario, metrics)
+        for index, scenario in enumerate(SCENARIOS, start=1)
+    ]
 
     print(f"评测场景：{len(results)} 条\n")
     header = f"{'#':<3}{'结果':<6}{'耗时':<10}{'分类':<14}场景"

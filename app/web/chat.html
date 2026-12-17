@@ -213,15 +213,39 @@ async function trackApproval(approval) {
     `审批单 ${approval.id} ${STATUS_LABELS[approval.status] || approval.status}，` +
     `金额 ¥${Number(approval.amount).toFixed(2)}，等待人工处理。`
   );
+  const cancelButton = document.createElement("button");
+  cancelButton.type = "button";
+  cancelButton.textContent = "取消申请";
+  cancelButton.style.marginLeft = "10px";
+  cancelButton.addEventListener("click", async () => {
+    cancelButton.disabled = true;
+    try {
+      const response = await fetch(`/api/approvals/${approval.id}/cancel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ operator: "customer" }),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const detail = await response.json();
+      banner.textContent = `审批单 ${approval.id} 当前状态：${STATUS_LABELS[detail.status] || detail.status}。`;
+      banner.classList.add("ok");
+      clearInterval(timer);
+    } catch (error) {
+      cancelButton.disabled = false;
+      cancelButton.textContent = "取消失败，重试";
+    }
+  });
+  banner.appendChild(cancelButton);
   const timer = setInterval(async () => {
     try {
       const response = await fetch(`/api/approvals/${approval.id}`);
       if (!response.ok) return;
       const detail = await response.json();
       const label = STATUS_LABELS[detail.status] || detail.status;
-      banner.textContent = `审批单 ${approval.id} 当前状态：${label}。`;
+      banner.firstChild.textContent = `审批单 ${approval.id} 当前状态：${label}。`;
       if (detail.status !== "pending") {
         banner.classList.add("ok");
+        cancelButton.remove();
         clearInterval(timer);
       }
     } catch (error) {

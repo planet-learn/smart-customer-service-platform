@@ -15,9 +15,10 @@ from app.approvals.executor import KIND_LABELS
 
 
 class ApprovalService:
-    def __init__(self, repository, executor) -> None:
+    def __init__(self, repository, executor, metrics=None) -> None:
         self._repository = repository
         self._executor = executor
+        self._metrics = metrics
 
     async def create(
         self,
@@ -30,9 +31,11 @@ class ApprovalService:
         slots: dict | None = None,
     ) -> ApprovalRecord:
         previous_status = await self._executor.current_status(order_no)
-        return await self._repository.create(
+        record = await self._repository.create(
             kind, order_no, amount, reason, session_id, previous_status, intent, slots
         )
+        self._inc("approvals_created")
+        return record
 
     async def get(self, approval_id: str) -> ApprovalRecord | None:
         return await self._repository.get(approval_id)
@@ -53,6 +56,12 @@ class ApprovalService:
                 "reply": f"审批单 {approval_id} 当前状态「{record.status}」，无需重复处理。",
                 "errors": [],
             }
+        result = await self._advance(record, decision, operator)
+        self._inc(f"approvals_resolved:{result['status']}")
+        return result
+
+    async def _advance(self, record: ApprovalRecord, decision: str, operator: str) -> dict:
+        approval_id = record.id
         if decision == "approve":
             await self._repository.transition(approval_id, APPROVED, operator)
             applied = await self._executor.execute(record)
@@ -78,3 +87,7 @@ class ApprovalService:
             "reply": f"审批单 {approval_id} 已取消，未执行任何资金动作。",
             "errors": [],
         }
+
+    def _inc(self, name: str) -> None:
+        if self._metrics is not None:
+            self._metrics.inc(name)

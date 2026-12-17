@@ -26,11 +26,16 @@ def build_chat_router(deps: Deps) -> APIRouter:
         session_id = payload.session_id or f"sess-{uuid4().hex[:12]}"
         config = {"configurable": {"thread_id": session_id}}
         history = await deps.memory.history(session_id)
+        summary = await deps.memory.summary(session_id)
+        if not history and not summary and payload.user_id:
+            recalled = await deps.memory.recall(payload.user_id, 1)
+            if recalled:
+                summary = f"历史会话摘要：{recalled[0]['summary']}"
         graph_input = {
             "messages": [*history, {"role": "user", "content": payload.message}],
             "session_id": session_id,
             "user_id": payload.user_id or "",
-            "summary": await deps.memory.summary(session_id),
+            "summary": summary,
         }
 
         async def events():
@@ -49,7 +54,10 @@ def build_chat_router(deps: Deps) -> APIRouter:
                 yield _frame("card", card)
             for citation in values.get("citations", []):
                 yield _frame("citation", citation)
-            for chunk in _chunks(values.get("reply", "")):
+            chunks = _chunks(values.get("reply", ""))
+            deps.metrics.inc("stream_chunks", len(chunks))
+            deps.metrics.inc("stream_chars", len(values.get("reply", "")))
+            for chunk in chunks:
                 yield _frame("token", {"text": chunk})
             yield _frame("done", _done_payload(values, session_id))
 

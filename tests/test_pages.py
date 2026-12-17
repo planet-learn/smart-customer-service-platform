@@ -15,6 +15,7 @@ def test_chat_page_is_served_at_root():
     assert 'id="composer"' in html
     for card_type in ("order", "logistics", "after_sale"):
         assert card_type in html
+    assert "/cancel" in html
 
 
 def test_human_console_served_and_polls_pending_approvals():

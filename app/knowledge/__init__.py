@@ -2,4 +2,6 @@
 
 from app.knowledge.embedding import Embedder, HashingEmbedder, cosine, tokens
 
-__all__ = ["Embedder", "HashingEmbedder", "cosine", "tokens"]
+SIMILARITY_THRESHOLD = 0.25
+
+__all__ = ["Embedder", "HashingEmbedder", "SIMILARITY_THRESHOLD", "cosine", "tokens"]

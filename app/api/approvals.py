@@ -55,6 +55,8 @@ async def _decide(deps: Deps, graph, approval_id: str, decision: str, operator: 
     if record.status != PENDING:
         raise HTTPException(status_code=409, detail=f"审批单当前状态为 {record.status}，无法再次处理")
     config = {"configurable": {"thread_id": record.session_id}}
-    await graph.ainvoke(Command(resume={"decision": decision, "operator": operator}), config)
+    result = await graph.ainvoke(Command(resume={"decision": decision, "operator": operator}), config)
+    if isinstance(result, dict) and result.get("reply"):
+        await deps.memory.append_assistant(record.session_id, result["reply"])
     updated = await deps.approvals.get(approval_id)
     return {**updated.to_dict(), "audit": await deps.approvals.audit(approval_id)}

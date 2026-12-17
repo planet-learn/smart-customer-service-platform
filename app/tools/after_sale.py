@@ -2,12 +2,12 @@
 
 from typing import Any
 
+from app.knowledge import SIMILARITY_THRESHOLD
 from app.tools.registry import ToolRegistry
 
 TOPIC_QUERIES = {"refund": "退款到账政策", "reship": "补发规则", "compensation": "赔付标准"}
 TOPIC_DOCS = {"refund": "KB-REFUND", "reship": "KB-RESHIP", "compensation": "KB-COMPENSATION"}
 TOPIC_LABELS = {"refund": "退款", "reship": "补发", "compensation": "赔付"}
-POLICY_SCORE_THRESHOLD = 0.25
 
 GET_POLICY_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -39,7 +39,7 @@ def register_after_sale_tools(registry: ToolRegistry, after_sale: Any, knowledge
                 "score": chunk.score,
             }
             for chunk in chunks
-            if chunk.score >= POLICY_SCORE_THRESHOLD
+            if chunk.score >= SIMILARITY_THRESHOLD
             and (topic not in TOPIC_DOCS or chunk.doc_id == TOPIC_DOCS[topic])
         ]
         return {

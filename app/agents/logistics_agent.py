@@ -1,7 +1,8 @@
 """物流域 Agent：轨迹只来自工具，不来自模型记忆。"""
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import ValidationError
 
+from app.cards import LogisticsCard
 from app.repositories.logistics import LogisticsRecord
 from app.tools.errors import ToolError
 from app.tools.registry import INVALID_ARGS, NOT_FOUND, ToolRegistry
@@ -10,18 +11,6 @@ NOT_FOUND_REPLY = "没有查到该订单的物流信息，请先确认订单号�
 NO_TRACE_REPLY = "该订单暂无物流轨迹，可能尚未发货。"
 SYSTEM_ERROR_REPLY = "物流系统繁忙，请稍后再试，或回复「转人工」由人工客服处理。"
 INVALID_ARGS_REPLY = "请提供订单号，我帮你查物流。"
-
-
-class LogisticsNode(BaseModel):
-    time: str = Field(min_length=1)
-    description: str = Field(min_length=1)
-
-
-class LogisticsCard(BaseModel):
-    type: str = "logistics"
-    order_no: str = Field(min_length=1)
-    current_status: str = Field(min_length=1)
-    nodes: list[LogisticsNode] = Field(min_length=1)
 
 
 async def answer(registry: ToolRegistry, slots: dict[str, str], cache: dict[str, dict]) -> dict:
@@ -42,19 +31,19 @@ async def answer(registry: ToolRegistry, slots: dict[str, str], cache: dict[str,
     if not record.nodes:
         return {"reply": NO_TRACE_REPLY, "cards": [], "errors": [], "cache": cache}
 
-    card = build_card(record)
+    card, errors = build_card(record)
     if card is None:
         return {
             "reply": f"订单 {record.order_no} 当前状态「{record.current_status}」，轨迹详情暂时无法展示。",
             "cards": [],
-            "errors": ["logistics_card_invalid"],
+            "errors": [*errors, "logistics_card_fallback_text"],
             "cache": cache,
         }
 
     result = {
         "reply": card_text(card),
         "cards": [card.model_dump()],
-        "errors": [],
+        "errors": errors,
     }
     return {**result, "cache": {**cache, cache_key: result}}
 
@@ -68,16 +57,20 @@ async def _missing_trace_reply(registry: ToolRegistry, order_no: str) -> str:
     return NO_TRACE_REPLY
 
 
-def build_card(record: LogisticsRecord) -> LogisticsCard | None:
+def build_card(record: LogisticsRecord) -> tuple[LogisticsCard | None, list[str]]:
+    """卡片校验失败纠错重试一次，仍失败由调用方降级为纯文本。"""
     payload = {
         "order_no": record.order_no,
         "current_status": record.current_status,
         "nodes": [{"time": time, "description": description} for time, description in record.nodes],
     }
-    try:
-        return LogisticsCard.model_validate(payload)
-    except ValidationError:
-        return None
+    errors: list[str] = []
+    for attempt in (1, 2):
+        try:
+            return LogisticsCard.model_validate(payload), errors
+        except ValidationError:
+            errors.append(f"logistics_card_invalid_attempt_{attempt}")
+    return None, errors
 
 
 def card_text(card: LogisticsCard) -> str:

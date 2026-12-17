@@ -9,7 +9,7 @@ from app.tools import build_registry
 
 
 def build_graph(deps: Deps):
-    nodes = build_nodes(deps.llm, build_registry(deps), deps.approvals)
+    nodes = build_nodes(deps.llm, build_registry(deps), deps.approvals, deps.metrics)
     graph = StateGraph(ChatState)
     for name, node in nodes.items():
         graph.add_node(name, node)

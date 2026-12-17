@@ -1,7 +1,7 @@
 """运行配置：全部从环境变量读取，缺项或非法值一律回退到本地兜底默认值。"""
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 LOCAL_MODE = "local"
 PRODUCTION_MODE = "production"
@@ -31,6 +31,9 @@ def _env_float(name: str, default: float) -> float:
 class Settings:
     mode: str = LOCAL_MODE
     llm_provider: str = "stub"
+    llm_base_url: str = "https://api.openai.com/v1"
+    llm_api_key: str = field(default="", repr=False)
+    llm_model: str = "gpt-4o-mini"
     redis_url: str = ""
     postgres_dsn: str = ""
     memory_db_path: str = "var/memory.sqlite3"
@@ -47,6 +50,9 @@ class Settings:
         return cls(
             mode=mode,
             llm_provider=_env("LLM_PROVIDER", "stub"),
+            llm_base_url=_env("LLM_BASE_URL", "https://api.openai.com/v1"),
+            llm_api_key=_env("LLM_API_KEY", ""),
+            llm_model=_env("LLM_MODEL", "gpt-4o-mini"),
             redis_url=_env("REDIS_URL", ""),
             postgres_dsn=_env("POSTGRES_DSN", ""),
             memory_db_path=_env("MEMORY_DB_PATH", "var/memory.sqlite3"),

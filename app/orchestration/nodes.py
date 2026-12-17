@@ -37,7 +37,7 @@ def last_user_message(state: ChatState) -> str:
     return ""
 
 
-def build_nodes(llm: LLMClient, tools: ToolRegistry, approvals=None) -> dict:
+def build_nodes(llm: LLMClient, tools: ToolRegistry, approvals=None, metrics=None) -> dict:
     async def prefilter_node(state: ChatState) -> dict:
         fast_path = prefilter(last_user_message(state))
         if fast_path == "greeting":
@@ -68,6 +68,24 @@ def build_nodes(llm: LLMClient, tools: ToolRegistry, approvals=None) -> dict:
         fresh_slots = extract_slots(message)
         merged_slots = {**state.get("slots", {}), **fresh_slots}
         decision, errors = await decide(llm, message, history, merged_slots, state.get("summary", ""))
+        if decision.high_risk:
+            logger.info("route_high_risk message=%s", message)
+            if metrics is not None:
+                metrics.inc("route_decisions:human_transfer")
+            return {
+                "intent": "human_transfer",
+                "urgency": "high",
+                "resolved_query": decision.resolved_query or message,
+                "missing_slots": [],
+                "slots": merged_slots,
+                "clarify_turns": 0,
+                "errors": [*state.get("errors", []), *errors],
+                "routed_to": None,
+                "pending_approval": None,
+                "handoff": {"reason": "high_risk", "message": HANDOFF_REPLY},
+                "handoff_reason": "high_risk",
+                "reply": HANDOFF_REPLY,
+            }
         if decision.intent == "clarify":
             inherited = inherit_intent(state.get("intent"), message, fresh_slots)
             if inherited:
@@ -78,6 +96,8 @@ def build_nodes(llm: LLMClient, tools: ToolRegistry, approvals=None) -> dict:
             resolved_query = resolve_query(message, decision.intent, merged_slots)
         missing = missing_slots(decision.intent, merged_slots)
         logger.info("route_decision %s", decision.model_dump_json())
+        if metrics is not None:
+            metrics.inc(f"route_decisions:{decision.intent}")
         return {
             "intent": decision.intent,
             "urgency": decision.urgency,
@@ -141,6 +161,8 @@ def build_nodes(llm: LLMClient, tools: ToolRegistry, approvals=None) -> dict:
         if intent == "knowledge":
             query = state.get("resolved_query") or last_user_message(state)
             result = await knowledge_agent.answer(tools, query)
+            if result.get("rejected") and metrics is not None:
+                metrics.inc("knowledge_rejections")
             return {
                 "routed_to": intent,
                 "reply": result["reply"],

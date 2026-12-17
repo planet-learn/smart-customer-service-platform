@@ -86,6 +86,13 @@ class MemoryService:
         await self._short.save(snapshot, self._idle_seconds)
         return snapshot
 
+    async def append_assistant(self, session_id: str, text: str) -> None:
+        """审批恢复等旁路流程产生的答复也要进入短期历史。"""
+        snapshot = await self._short.load(session_id) or SessionSnapshot(session_id=session_id)
+        snapshot.messages = [*snapshot.messages, {"role": "assistant", "content": text}][-self._window_turns * 2:]
+        snapshot.last_active = self._clock()
+        await self._short.save(snapshot, self._idle_seconds)
+
     async def close_session(self, session_id: str) -> str | None:
         snapshot = await self._short.load(session_id)
         if snapshot is None:

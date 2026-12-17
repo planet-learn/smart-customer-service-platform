@@ -114,6 +114,29 @@ def test_slots_persist_across_turns_after_user_supplies_order_number():
     assert second["clarify_turns"] == 0
 
 
+def test_router_high_risk_flag_routes_to_human():
+    high_risk = json.dumps({
+        "intent": "after_sale", "urgency": "high", "resolved_query": "我要投诉",
+        "missing_slots": [], "high_risk": True, "reason": "情绪激烈",
+    }, ensure_ascii=False)
+    events = chat(make_client(llm=ScriptedLLM([high_risk])), "这个订单我不满意")
+
+    payload = done_payload(events)
+    assert payload["intent"] == "human_transfer"
+    assert payload["handoff_reason"] == "high_risk"
+    assert event_payload(events, "handoff")["reason"] == "high_risk"
+
+
+def test_strong_emotion_triggers_handoff_without_router_call():
+    llm = CountingStubLLM()
+    events = chat(make_client(llm=llm), "我非常生气，你们太差了")
+
+    payload = done_payload(events)
+    assert payload["intent"] == "human_transfer"
+    assert payload["handoff_reason"] == "high_risk"
+    assert llm.calls == 0
+
+
 def test_route_decision_is_logged(caplog):
     with caplog.at_level("INFO", logger="app"):
         chat(make_client(), "帮我查一下订单 A1001")

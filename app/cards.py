@@ -17,6 +17,18 @@ class PolicyBasis(BaseModel):
     clause: str = Field(min_length=1)
 
 
+class LogisticsNode(BaseModel):
+    time: str = Field(min_length=1)
+    description: str = Field(min_length=1)
+
+
+class LogisticsCard(BaseModel):
+    type: str = "logistics"
+    order_no: str = Field(min_length=1)
+    current_status: str = Field(min_length=1)
+    nodes: list[LogisticsNode] = Field(min_length=1)
+
+
 class AfterSaleCard(BaseModel):
     type: str = "after_sale"
     order_no: str = Field(min_length=1)

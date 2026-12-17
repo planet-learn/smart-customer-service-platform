@@ -3,8 +3,6 @@
 from typing import Any, TypedDict
 
 DOMAIN_INTENTS = ("knowledge", "order", "logistics", "after_sale")
-INTENTS = (*DOMAIN_INTENTS, "human_transfer", "clarify")
-URGENCIES = ("low", "normal", "high")
 
 
 class ChatState(TypedDict, total=False):
