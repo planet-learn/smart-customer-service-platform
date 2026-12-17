@@ -8,6 +8,7 @@ from fastapi import FastAPI
 
 from app.api.approvals import build_approvals_router
 from app.api.chat import build_chat_router
+from app.api.pages import build_pages_router
 from app.config import Settings
 from app.deps import Deps
 from app.memory import upgrade_memory
@@ -57,6 +58,10 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
             "dependencies": await resolved_deps.dependency_health(),
         }
 
+    app.include_router(build_pages_router())
     app.include_router(build_chat_router(resolved_deps))
     app.include_router(build_approvals_router(resolved_deps))
     return app
+
+
+app = create_app()

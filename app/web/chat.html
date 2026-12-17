@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>智能客服 · 在线咨询</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --panel: #ffffff;
+    --ink: #1c2330;
+    --muted: #6d7785;
+    --line: #e4e7ec;
+    --brand: #2f6df6;
+    --brand-soft: #eaf0fe;
+    --warn: #b7791f;
+    --warn-soft: #fdf5e6;
+    --ok: #1f7a4d;
+    --ok-soft: #e8f6ee;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    display: flex;
+    justify-content: center;
+    min-height: 100vh;
+  }
+  .app { width: min(880px, 100%); display: flex; flex-direction: column; min-height: 100vh; }
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 16px 20px; background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+  .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .actions { display: flex; gap: 8px; }
+  button {
+    font: inherit; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--ink); padding: 7px 14px; cursor: pointer;
+  }
+  button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  button:disabled { opacity: .55; cursor: not-allowed; }
+  #chat-log { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+  .row { display: flex; gap: 10px; align-items: flex-start; }
+  .row.user { justify-content: flex-end; }
+  .avatar {
+    width: 30px; height: 30px; border-radius: 8px; background: var(--brand-soft);
+    color: var(--brand); display: grid; place-items: center; font-size: 12px; flex: none;
+  }
+  .bubble {
+    max-width: 76%; padding: 11px 14px; border-radius: 12px; background: var(--panel);
+    border: 1px solid var(--line); line-height: 1.65; white-space: pre-wrap; word-break: break-word;
+  }
+  .row.user .bubble { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .meta { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  .banner {
+    padding: 10px 14px; border-radius: 10px; font-size: 13px; line-height: 1.6;
+    background: var(--warn-soft); color: var(--warn); border: 1px solid #f1dfba;
+  }
+  .card {
+    margin-top: 10px; border: 1px solid var(--line); border-radius: 10px;
+    background: #fbfcfe; padding: 12px 14px; font-size: 13px;
+  }
+  .card h4 { margin: 0 0 8px; font-size: 13px; color: var(--brand); }
+  .card dl { display: grid; grid-template-columns: 84px 1fr; gap: 6px 10px; margin: 0; }
+  .card dt { color: var(--muted); }
+  .card dd { margin: 0; }
+  .trace { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .trace li { display: grid; grid-template-columns: 128px 1fr; gap: 8px; color: var(--muted); }
+  .sources { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 12px; color: var(--muted); }
+  .sources b { color: var(--ink); font-weight: 600; }
+  #composer { display: flex; gap: 10px; padding: 14px 20px 20px; background: var(--bg); }
+  #input {
+    flex: 1; resize: none; min-height: 48px; max-height: 140px; padding: 12px 14px;
+    border-radius: 12px; border: 1px solid var(--line); font: inherit; background: var(--panel);
+  }
+  #input:focus { outline: 2px solid var(--brand-soft); border-color: var(--brand); }
+  .hint { color: var(--muted); font-size: 12px; padding: 0 20px 10px; }
+  .ok { color: var(--ok); background: var(--ok-soft); }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div>
+      <div class="brand"><span class="dot"></span>智能客服 · 在线咨询</div>
+      <div class="sub">订单 / 物流 / 售后政策 / 转人工，都可以直接问</div>
+    </div>
+    <div class="actions">
+      <button id="new-session" type="button">新会话</button>
+      <a href="/human"><button type="button">人工审批台</button></a>
+    </div>
+  </header>
+
+  <main id="chat-log" aria-live="polite"></main>
+  <div class="hint">回车发送，Shift + 回车换行。会话标识保存在本地，刷新后自动接续。</div>
+  <form id="composer">
+    <textarea id="input" rows="1" placeholder="例如：我的快递到哪了 A1002"></textarea>
+    <button id="send" class="primary" type="submit">发送</button>
+  </form>
+</div>
+
+<script>
+const log = document.getElementById("chat-log");
+const form = document.getElementById("composer");
+const input = document.getElementById("input");
+const sendButton = document.getElementById("send");
+
+const SESSION_KEY = "cs.session_id";
+let sessionId = localStorage.getItem(SESSION_KEY);
+if (!sessionId) {
+  sessionId = "sess-" + Math.random().toString(36).slice(2, 10);
+  localStorage.setItem(SESSION_KEY, sessionId);
+}
+const STATUS_LABELS = {
+  pending: "待人工审核",
+  approved: "已批准",
+  executed: "已执行",
+  rejected: "已驳回",
+  rolled_back: "已回滚",
+  cancelled: "已取消",
+};
+
+function addMessage(role, text) {
+  const row = document.createElement("div");
+  row.className = "row " + role;
+  if (role === "assistant") {
+    const avatar = document.createElement("div");
+    avatar.className = "avatar";
+    avatar.textContent = "AI";
+    row.appendChild(avatar);
+  }
+  const bubble = document.createElement("div");
+  bubble.className = "bubble";
+  bubble.textContent = text || "";
+  row.appendChild(bubble);
+  log.appendChild(row);
+  log.scrollTop = log.scrollHeight;
+  return bubble;
+}
+
+function scrollBottom() {
+  log.scrollTop = log.scrollHeight;
+}
+
+function renderCard(bubble, card) {
+  const wrap = document.createElement("div");
+  wrap.className = "card";
+  if (card.type === "order") {
+    wrap.innerHTML = `<h4>订单卡片</h4>
+      <dl>
+        <dt>订单号</dt><dd>${card.order_no}</dd>
+        <dt>商品</dt><dd>${card.product}</dd>
+        <dt>金额</dt><dd>¥${Number(card.amount).toFixed(2)}</dd>
+        <dt>状态</dt><dd>${card.status}</dd>
+        <dt>下单时间</dt><dd>${card.created_at}</dd>
+      </dl>`;
+  } else if (card.type === "logistics") {
+    const nodes = (card.nodes || [])
+      .map((node) => `<li><span>${node.time}</span><span>${node.description}</span></li>`)
+      .join("");
+    wrap.innerHTML = `<h4>物流轨迹</h4>
+      <dl>
+        <dt>订单号</dt><dd>${card.order_no}</dd>
+        <dt>当前状态</dt><dd>${card.current_status}</dd>
+      </dl>
+      <ul class="trace">${nodes}</ul>`;
+  } else if (card.type === "after_sale") {
+    wrap.innerHTML = `<h4>售后结论</h4>
+      <dl>
+        <dt>订单号</dt><dd>${card.order_no}</dd>
+        <dt>类型</dt><dd>${card.kind}</dd>
+        <dt>状态</dt><dd>${card.status}</dd>
+        <dt>结论</dt><dd>${card.conclusion}</dd>
+        <dt>政策依据</dt><dd>《${card.policy_basis.title}》${card.policy_basis.clause}</dd>
+        <dt>下一步</dt><dd>${card.next_step}</dd>
+      </dl>`;
+  } else {
+    wrap.textContent = "收到一条未识别的结构化消息。";
+  }
+  bubble.appendChild(wrap);
+  scrollBottom();
+}
+
+function renderCitation(bubble, citation) {
+  let box = bubble.querySelector(".sources");
+  if (!box) {
+    box = document.createElement("div");
+    box.className = "sources";
+    box.textContent = "引用来源：";
+    bubble.appendChild(box);
+  }
+  const line = document.createElement("div");
+  line.innerHTML = `<b>《${citation.title}》</b> ${citation.snippet}`;
+  box.appendChild(line);
+  scrollBottom();
+}
+
+function renderBanner(text) {
+  const banner = document.createElement("div");
+  banner.className = "banner";
+  banner.textContent = text;
+  log.appendChild(banner);
+  scrollBottom();
+  return banner;
+}
+
+async function trackApproval(approval) {
+  const banner = renderBanner(
+    `审批单 ${approval.id} ${STATUS_LABELS[approval.status] || approval.status}，` +
+    `金额 ¥${Number(approval.amount).toFixed(2)}，等待人工处理。`
+  );
+  const timer = setInterval(async () => {
+    try {
+      const response = await fetch(`/api/approvals/${approval.id}`);
+      if (!response.ok) return;
+      const detail = await response.json();
+      const label = STATUS_LABELS[detail.status] || detail.status;
+      banner.textContent = `审批单 ${approval.id} 当前状态：${label}。`;
+      if (detail.status !== "pending") {
+        banner.classList.add("ok");
+        clearInterval(timer);
+      }
+    } catch (error) {
+      /* 轮询失败保持上一次状态，等待下次重试 */
+    }
+  }, 3000);
+}
+
+function handleFrame(frame, bubble) {
+  const lines = frame.split("\n").filter((line) => line.trim());
+  const eventLine = lines.find((line) => line.startsWith("event: "));
+  const dataLine = lines.find((line) => line.startsWith("data: "));
+  if (!eventLine || !dataLine) return null;
+  const name = eventLine.slice(7).trim();
+  const payload = JSON.parse(dataLine.slice(6));
+  switch (name) {
+    case "token":
+      bubble.textContent += payload.text;
+      scrollBottom();
+      break;
+    case "card":
+      renderCard(bubble, payload);
+      break;
+    case "citation":
+      renderCitation(bubble, payload);
+      break;
+    case "handoff":
+      renderBanner(`已转人工：${payload.reason === "high_risk" ? "检测到投诉/曝光等高风险表述" : "按你的要求转接人工客服"}`);
+      break;
+    case "approval":
+      trackApproval(payload);
+      break;
+    case "done":
+      if (payload.intent || payload.errors && payload.errors.length) {
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        meta.textContent = `意图：${payload.intent || "-"}` +
+          (payload.errors && payload.errors.length ? ` · 异常：${payload.errors.join("、")}` : "");
+        bubble.appendChild(meta);
+      }
+      scrollBottom();
+      break;
+  }
+  return name;
+}
+
+async function sendMessage(text) {
+  addMessage("user", text);
+  const bubble = addMessage("assistant", "");
+  sendButton.disabled = true;
+  try {
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: text, session_id: sessionId }),
+    });
+    if (!response.ok || !response.body) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const frames = buffer.split("\n\n");
+      buffer = frames.pop();
+      for (const frame of frames) handleFrame(frame, bubble);
+    }
+    if (!bubble.textContent.trim()) {
+      bubble.textContent = "（没有收到内容，请稍后重试）";
+    }
+  } catch (error) {
+    bubble.textContent = `请求失败：${error.message}，请稍后重试。`;
+  } finally {
+    sendButton.disabled = false;
+    input.focus();
+  }
+}
+
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  sendMessage(text);
+});
+
+input.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    form.requestSubmit();
+  }
+});
+
+document.getElementById("new-session").addEventListener("click", () => {
+  sessionId = "sess-" + Math.random().toString(36).slice(2, 10);
+  localStorage.setItem(SESSION_KEY, sessionId);
+  log.innerHTML = "";
+  addMessage("assistant", "新会话已开始，请描述你的问题。");
+});
+
+addMessage("assistant", "你好，我是智能客服助手。可以帮你查订单、查物流、问售后政策，也可以直接说要退款、补发或赔付。");
+</script>
+</body>
+</html>
