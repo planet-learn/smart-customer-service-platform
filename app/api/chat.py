@@ -38,6 +38,8 @@ def build_chat_router(deps: Deps) -> APIRouter:
             handoff = values.get("handoff")
             if handoff:
                 yield _frame("handoff", handoff)
+            for card in values.get("cards", []):
+                yield _frame("card", card)
             for chunk in _chunks(values.get("reply", "")):
                 yield _frame("token", {"text": chunk})
             yield _frame("done", _done_payload(values, session_id))

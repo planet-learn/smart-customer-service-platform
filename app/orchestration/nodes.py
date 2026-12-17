@@ -2,11 +2,13 @@
 
 import logging
 
+from app.agents import order_agent
 from app.llm.base import LLMClient
 from app.routing.prefilter import prefilter
 from app.routing.router import decide
 from app.routing.slots import SLOT_LABELS, extract_slots, missing_slots
 from app.state import DOMAIN_INTENTS, ChatState
+from app.tools.registry import ToolRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +32,7 @@ def last_user_message(state: ChatState) -> str:
     return ""
 
 
-def build_nodes(llm: LLMClient) -> dict:
+def build_nodes(llm: LLMClient, tools: ToolRegistry) -> dict:
     async def prefilter_node(state: ChatState) -> dict:
         fast_path = prefilter(last_user_message(state))
         if fast_path == "greeting":
@@ -102,8 +104,21 @@ def build_nodes(llm: LLMClient) -> dict:
                 "handoff": {"reason": "router", "message": HANDOFF_REPLY},
                 "handoff_reason": "router",
                 "reply": HANDOFF_REPLY,
+                "cards": [],
             }
-        return {"routed_to": intent, "reply": PLACEHOLDER_REPLIES.get(intent, UNCLEAR_REPLY)}
+        if intent == "order":
+            result = await order_agent.answer(tools, state.get("slots", {}))
+            return {
+                "routed_to": intent,
+                "reply": result["reply"],
+                "cards": result["cards"],
+                "errors": [*state.get("errors", []), *result["errors"]],
+            }
+        return {
+            "routed_to": intent,
+            "reply": PLACEHOLDER_REPLIES.get(intent, UNCLEAR_REPLY),
+            "cards": [],
+        }
 
     async def respond_node(state: ChatState) -> dict:
         reply = state.get("reply", "")
