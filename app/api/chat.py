@@ -68,6 +68,7 @@ def _done_payload(values: dict, session_id: str) -> dict:
         "session_id": session_id,
         "intent": values.get("intent"),
         "urgency": values.get("urgency", "normal"),
+        "resolved_query": values.get("resolved_query", ""),
         "missing_slots": values.get("missing_slots", []),
         "slots": values.get("slots", {}),
         "clarify_turns": values.get("clarify_turns", 0),

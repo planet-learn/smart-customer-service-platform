@@ -5,9 +5,10 @@ import logging
 from app.agents import knowledge_agent, logistics_agent, order_agent
 from app.llm.base import LLMClient
 from app.routing.prefilter import prefilter
+from app.routing.resolution import ORDER_SCOPED_INTENTS, inherit_intent, resolve_query
 from app.routing.router import decide
 from app.routing.slots import SLOT_LABELS, extract_slots, missing_slots
-from app.state import DOMAIN_INTENTS, ChatState
+from app.state import ChatState
 from app.tools.registry import ToolRegistry
 
 logger = logging.getLogger(__name__)
@@ -58,16 +59,23 @@ def build_nodes(llm: LLMClient, tools: ToolRegistry) -> dict:
     async def route_node(state: ChatState) -> dict:
         message = last_user_message(state)
         history = state.get("messages", [])[:-1]
-        merged_slots = {**state.get("slots", {}), **extract_slots(message)}
+        fresh_slots = extract_slots(message)
+        merged_slots = {**state.get("slots", {}), **fresh_slots}
         decision, errors = await decide(llm, message, history, merged_slots, state.get("summary", ""))
-        if decision.intent == "clarify" and extract_slots(message) and state.get("intent") in DOMAIN_INTENTS:
-            decision = decision.model_copy(update={"intent": state["intent"]})
+        if decision.intent == "clarify":
+            inherited = inherit_intent(state.get("intent"), message, fresh_slots)
+            if inherited:
+                decision = decision.model_copy(update={"intent": inherited})
+                logger.info("intent_inherited %s", inherited)
+        resolved_query = decision.resolved_query or message
+        if decision.intent in ORDER_SCOPED_INTENTS:
+            resolved_query = resolve_query(message, decision.intent, merged_slots)
         missing = missing_slots(decision.intent, merged_slots)
         logger.info("route_decision %s", decision.model_dump_json())
         return {
             "intent": decision.intent,
             "urgency": decision.urgency,
-            "resolved_query": decision.resolved_query or message,
+            "resolved_query": resolved_query,
             "missing_slots": missing,
             "slots": merged_slots,
             "clarify_turns": state.get("clarify_turns", 0) if missing else 0,
