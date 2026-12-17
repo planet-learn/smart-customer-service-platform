@@ -16,11 +16,12 @@ def test_health_reports_local_mode_and_dependency_availability():
     response = local_client().get("/health")
 
     assert response.status_code == 200
-    assert response.json() == {
-        "status": "ok",
-        "mode": "local",
-        "dependencies": {"llm": {"name": "stub", "available": True}},
-    }
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["mode"] == "local"
+    assert body["dependencies"]["llm"] == {"name": "stub", "available": True}
+    assert body["dependencies"]["memory"]["short_term"] == "in-memory"
+    assert body["dependencies"]["memory"]["long_term"] == "sqlite"
 
 
 def test_health_reflects_injected_mode():

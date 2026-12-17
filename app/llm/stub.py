@@ -6,6 +6,13 @@ from typing import AsyncIterator
 from app.llm.base import LLMClient
 
 ROUTE_MARKER = "意图路由器"
+SUMMARY_MARKER = "客服会话摘要器"
+TOPIC_LABELS = {
+    "knowledge": "售后政策",
+    "logistics": "物流进度",
+    "order": "订单信息",
+    "after_sale": "售后处理",
+}
 
 # 顺序即优先级：政策类问题要先于售后动作判定
 ROUTE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -33,7 +40,18 @@ class StubLLM(LLMClient):
     def _answer(self, prompt: str, system: str | None = None) -> str:
         if system and ROUTE_MARKER in system:
             return self._route(prompt)
+        if system and SUMMARY_MARKER in system:
+            return self._summarize(prompt)
         return f"（stub）已收到：{prompt}"
+
+    def _summarize(self, prompt: str) -> str:
+        user_lines = [line for line in prompt.splitlines() if line.startswith("user:")]
+        text = "".join(user_lines)
+        rules = dict(ROUTE_RULES)
+        topics = [
+            label for name, label in TOPIC_LABELS.items() if any(word in text for word in rules[name])
+        ]
+        return f"（stub 摘要）用户共咨询 {len(user_lines)} 次，主要关注{'、'.join(topics) or '一般咨询'}。"
 
     def _route(self, prompt: str) -> str:
         message = prompt.rsplit("用户最新消息：", 1)[-1].strip()

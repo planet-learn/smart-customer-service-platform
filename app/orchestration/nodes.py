@@ -59,7 +59,7 @@ def build_nodes(llm: LLMClient, tools: ToolRegistry) -> dict:
         message = last_user_message(state)
         history = state.get("messages", [])[:-1]
         merged_slots = {**state.get("slots", {}), **extract_slots(message)}
-        decision, errors = await decide(llm, message, history, merged_slots)
+        decision, errors = await decide(llm, message, history, merged_slots, state.get("summary", ""))
         if decision.intent == "clarify" and extract_slots(message) and state.get("intent") in DOMAIN_INTENTS:
             decision = decision.model_copy(update={"intent": state["intent"]})
         missing = missing_slots(decision.intent, merged_slots)

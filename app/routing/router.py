@@ -17,9 +17,13 @@ REPAIR_HINT = "\n\n上一次输出无法解析，请只返回合法 JSON。"
 _JSON_BLOCK = re.compile(r"\{.*\}", re.DOTALL)
 
 
-def build_prompt(message: str, history: list[dict[str, str]], slots: dict[str, str]) -> str:
+def build_prompt(
+    message: str, history: list[dict[str, str]], slots: dict[str, str], summary: str = ""
+) -> str:
     recent = "\n".join(f"{item['role']}: {item['content']}" for item in history[-4:])
+    header = f"会话摘要：{summary}\n\n" if summary else ""
     return (
+        f"{header}"
         f"最近对话：\n{recent or '（无）'}\n\n"
         f"已收集槽位：{json.dumps(slots, ensure_ascii=False)}\n\n"
         f"用户最新消息：{message}"
@@ -27,9 +31,13 @@ def build_prompt(message: str, history: list[dict[str, str]], slots: dict[str, s
 
 
 async def decide(
-    llm: LLMClient, message: str, history: list[dict[str, str]], slots: dict[str, str]
+    llm: LLMClient,
+    message: str,
+    history: list[dict[str, str]],
+    slots: dict[str, str],
+    summary: str = "",
 ) -> tuple[RouteDecision, list[str]]:
-    prompt = build_prompt(message, history, slots)
+    prompt = build_prompt(message, history, slots, summary)
     errors: list[str] = []
     for attempt in range(1, 3):
         raw = await llm.complete(prompt if attempt == 1 else prompt + REPAIR_HINT, system=ROUTER_SYSTEM)

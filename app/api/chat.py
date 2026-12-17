@@ -25,16 +25,20 @@ def build_chat_router(deps: Deps) -> APIRouter:
     async def chat(payload: ChatRequest) -> StreamingResponse:
         session_id = payload.session_id or f"sess-{uuid4().hex[:12]}"
         config = {"configurable": {"thread_id": session_id}}
-        snapshot = await graph.aget_state(config)
-        history = list(snapshot.values.get("messages", [])) if snapshot.values else []
+        history = await deps.memory.history(session_id)
         graph_input = {
             "messages": [*history, {"role": "user", "content": payload.message}],
             "session_id": session_id,
             "user_id": payload.user_id or "",
+            "summary": await deps.memory.summary(session_id),
         }
 
         async def events():
             values = await graph.ainvoke(graph_input, config)
+            if values.get("reply"):
+                await deps.memory.record_turn(
+                    session_id, payload.user_id or "", payload.message, values["reply"]
+                )
             handoff = values.get("handoff")
             if handoff:
                 yield _frame("handoff", handoff)
